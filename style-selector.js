@@ -100,9 +100,56 @@
     }
   }
 
+  // Shareable deep links: every style is reachable at #/<style> (e.g.
+  // letsmahjong.online/#/solitaire), so a specific game can be linked from
+  // social posts, search results and support replies instead of always
+  // landing on American. The last chosen style is also remembered locally
+  // so returning players reopen where they left off; an explicit deep link
+  // always wins over the remembered style. Non-route hashes (the #board
+  // skip link) are left untouched.
+  const STYLE_STORAGE_KEY = 'mahjong-game-style';
+  const styleTitles = {
+    american: 'American Mah Jongg · Mahjong',
+    solitaire: 'Mahjong Solitaire · Mahjong',
+    riichi: 'Riichi Mahjong · Mahjong',
+    'hong-kong': 'Hong Kong Mahjong · Mahjong',
+    'chinese-classical': 'Chinese Classical Mahjong · Mahjong',
+    taiwanese: 'Taiwanese Mahjong · Mahjong',
+    sichuan: 'Sichuan Bloody Rules Mahjong · Mahjong',
+    singapore: 'Singapore Mahjong · Mahjong'
+  };
+
+  function styleFromHash() {
+    const match = window.location.hash.match(/^#\/([a-z-]+)\/?$/);
+    return match && Object.prototype.hasOwnProperty.call(styles, match[1]) ? match[1] : null;
+  }
+
+  function rememberedStyle() {
+    try {
+      const saved = localStorage.getItem(STYLE_STORAGE_KEY);
+      return saved && Object.prototype.hasOwnProperty.call(styles, saved) ? saved : null;
+    } catch (e) { return null; }
+  }
+
+  function rememberStyle(val) {
+    try { localStorage.setItem(STYLE_STORAGE_KEY, val); } catch (e) {}
+  }
+
+  function syncHashToStyle(val) {
+    const target = `#/${val}`;
+    if (window.location.hash !== target) {
+      // pushState (not location.hash) so switching styles never scroll-jumps
+      // to an element id and back/forward still walk the style history.
+      try { window.history.pushState(null, '', target); } catch (e) { window.location.hash = target; }
+    }
+  }
+
   function renderStyle() {
     const val = select.value;
     const style = styles[val] || styles.american;
+    document.title = styleTitles[val] || 'Mahjong · Choose Your Style';
+    const brandSub = document.querySelector('.brand-sub');
+    if (brandSub) brandSub.textContent = select.options[select.selectedIndex].textContent.split(' — ')[0];
 
     // Apply specific mode classes
     Object.keys(styles).forEach(k => {
@@ -133,9 +180,22 @@
   installTileCustomizer();
   select.addEventListener('change', () => {
     renderStyle();
+    rememberStyle(select.value);
+    syncHashToStyle(select.value);
     window.mahjongAudio?.playSlide();
   });
+  window.addEventListener('hashchange', () => {
+    const routed = styleFromHash();
+    if (routed && routed !== select.value) {
+      select.value = routed;
+      renderStyle();
+      rememberStyle(routed);
+    }
+  });
+  const initialStyle = styleFromHash() || rememberedStyle();
+  if (initialStyle && initialStyle !== select.value) select.value = initialStyle;
   renderStyle();
+  if (initialStyle) rememberStyle(initialStyle);
 
   start.addEventListener('click', () => {
     const val = select.value;

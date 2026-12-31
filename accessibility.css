@@ -16,3 +16,41 @@
   text-decoration: none;
   box-shadow: 0 6px 18px rgba(0,0,0,.22);
 }
+
+/* Higher-contrast preference: firm up muted text, tile edges and the small
+   suit label, which are deliberately soft in the default palette. */
+@media (prefers-contrast: more) {
+  :root { --muted: #3d4a43; --line: #8d8271; }
+  .tile, .american-tile { border-color: #6f6350; }
+  .tile .small, .american-value { color: #4c4436; }
+  .tip, footer, .style-description { color: #3d4a43; }
+  button:focus-visible, .tile.free:focus-visible, select:focus-visible {
+    outline-width: 4px;
+  }
+}
+
+/* Forced-colors (Windows contrast themes): the browser strips gradients and
+   shadows that give tiles their raised look and selected state, so restate
+   tile boundaries, selection and focus with system colours. Colour alone
+   never carries state: selected/focused tiles get a thick Highlight outline. */
+@media (forced-colors: active) {
+  .tile, .american-tile, .discard-tile, .mini-tile-back {
+    border: 2px solid ButtonBorder;
+    box-shadow: none;
+  }
+  .tile.selected, .american-tile.selected, .american-tile.insight-focus {
+    outline: 4px solid Highlight;
+    outline-offset: 2px;
+  }
+  .tile.blocked, .tile:disabled { color: GrayText; border-color: GrayText; }
+  button:focus-visible, a:focus-visible, select:focus-visible,
+  .tile.free:focus-visible, .american-tile:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 3px;
+  }
+  .skip-link:focus, .skip-link:focus-visible {
+    border-color: Highlight;
+    background: Canvas;
+    color: CanvasText;
+  }
+}

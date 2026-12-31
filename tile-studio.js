@@ -4,6 +4,118 @@
   const STORAGE_THEME = 'mahjong-tile-theme';
   const STORAGE_PHOTO = 'mahjong-custom-photo-v2';
   const STORAGE_PHOTO_MODE = 'mahjong-photo-mode-v2';
+  // A phone photo is typically 2-8 MB; storing the original as a base64
+  // data URL blows the ~5 MB localStorage quota, so the photo silently
+  // vanished on reload. Only a small resized copy is ever persisted.
+  const MAX_PHOTO_FILE_BYTES = 20 * 1024 * 1024;
+  const MAX_PHOTO_PIXELS = 80 * 1000 * 1000;
+  const SUPPORTED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/avif'];
+  // Stored photos must be plain base64 raster data URLs. Anything else
+  // (SVG, a corrupt value, CSS-breaking text) is discarded, never used.
+  const STORED_PHOTO_RE = /^data:image\/(?:jpeg|png|webp|gif|bmp|avif);base64,[A-Za-z0-9+/=]+$/;
+  // Processed photos are canvas re-encodes, always JPEG; only those may
+  // be interpolated into a stylesheet url("...").
+  const PROCESSED_PHOTO_RE = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
+
+  let dialogFocus = null;
+
+  // Dialog focus management, same pattern as the completion modal in
+  // solitaire-a11y.js: an aria-modal dialog must take focus on open, keep
+  // Tab inside, close on Escape and return focus to the opener. Without
+  // it keyboard/screen-reader users tab through the page behind the
+  // overlay and Escape does nothing. Kept per-file because each dialog
+  // ships as its own script with no shared module.
+  function installDialogFocus(modal, onClose) {
+    let returnFocusElement = null;
+    const getFocusable = () => [...modal.querySelectorAll('button:not([disabled]), a[href], select:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      .filter(el => el.getClientRects().length > 0 && !el.classList.contains('hidden'));
+    modal.addEventListener('keydown', (event) => {
+      if (modal.classList.contains('hidden')) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = getFocusable();
+      if (!focusable.length) { event.preventDefault(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      } else if (!modal.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+    document.addEventListener('focusin', (event) => {
+      if (modal.classList.contains('hidden') || modal.contains(event.target)) return;
+      // Never fight another visible dialog stacked above this one.
+      const otherOpen = [...document.querySelectorAll('[role="dialog"]')]
+        .some(el => el !== modal && !el.classList.contains('hidden'));
+      if (otherOpen) return;
+      getFocusable()[0]?.focus();
+    });
+    return {
+      open() {
+        if (document.activeElement instanceof HTMLElement && !modal.contains(document.activeElement)) {
+          returnFocusElement = document.activeElement;
+        }
+        modal.classList.remove('hidden');
+        // If another dialog is already on top (e.g. Daily auto-opening
+        // over the completion modal after a win), do not steal its
+        // focus; the focusin guard pulls focus here once it closes.
+        const otherOpen = [...document.querySelectorAll('[role="dialog"]')]
+          .some(el => el !== modal && !el.classList.contains('hidden'));
+        if (!otherOpen) requestAnimationFrame(() => getFocusable()[0]?.focus());
+      },
+      close(restoreFocus = true) {
+        const wasOpen = !modal.classList.contains('hidden');
+        modal.classList.add('hidden');
+        const target = returnFocusElement;
+        returnFocusElement = null;
+        if (restoreFocus && wasOpen && target?.isConnected && typeof target.focus === 'function') {
+          requestAnimationFrame(() => target.focus({ preventScroll: true }));
+        }
+      }
+    };
+  }
+
+  function validatePhotoFile(file) {
+    if (!file) return 'No photo was selected.';
+    if (!SUPPORTED_PHOTO_TYPES.includes(file.type)) {
+      return 'That file is not a supported photo. Please choose a JPEG, PNG, WebP, GIF, BMP or AVIF image.';
+    }
+    if (!file.size) return 'That photo file is empty.';
+    if (file.size > MAX_PHOTO_FILE_BYTES) return 'That photo is larger than 20 MB. Please choose a smaller photo.';
+    return null;
+  }
+
+  function isValidStoredPhoto(value) {
+    return typeof value === 'string' && value.length <= 16 * 1024 * 1024 && STORED_PHOTO_RE.test(value);
+  }
+
+  function isSafeProcessedPhoto(value) {
+    return typeof value === 'string' && PROCESSED_PHOTO_RE.test(value);
+  }
+
+  function setPhotoStatus(message) {
+    const status = document.getElementById('photoStatus');
+    if (status) status.textContent = message || '';
+  }
+
+  function persistPhoto(dataUrl) {
+    try {
+      localStorage.setItem(STORAGE_PHOTO, dataUrl);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
 
   const tileThemes = {
     ivory: { label: 'Classic Ivory', face: 'linear-gradient(145deg,#fffefb,#eee9dd)', edge: '#cfc8b9', shadow: '#d4cec1', glyph: '#1c473a', accent: '#c99a45', back: 'linear-gradient(145deg,#f6f1e4,#d9d0bf)', backInk: '#8f7651' },
@@ -26,7 +138,11 @@
     currentThemeKey = localStorage.getItem(STORAGE_THEME) || 'ivory';
     if (!tileThemes[currentThemeKey]) currentThemeKey = 'ivory';
     rawPhotoDataUrl = localStorage.getItem(STORAGE_PHOTO) || null;
-    activeTarget = localStorage.getItem(STORAGE_PHOTO_MODE) || 'back';
+    if (rawPhotoDataUrl && !isValidStoredPhoto(rawPhotoDataUrl)) {
+      rawPhotoDataUrl = null;
+      try { localStorage.removeItem(STORAGE_PHOTO); } catch (e) {}
+    }
+    activeTarget = localStorage.getItem(STORAGE_PHOTO_MODE) === 'face' ? 'face' : 'back';
   } catch (e) {}
 
   function applyTileTheme(key) {
@@ -141,7 +257,7 @@
       document.head.appendChild(customStyle);
     }
 
-    if (!dataUrl) {
+    if (!isSafeProcessedPhoto(dataUrl)) {
       document.body.classList.remove('has-custom-back', 'has-custom-face');
       customStyle.textContent = '';
       return;
@@ -247,11 +363,13 @@
             <div class="studio-section">
               <div class="studio-section-title"><span>Custom Photo Tiles</span></div>
               <label class="photo-upload-dropzone" for="photoInput" id="photoDropzone">
-                <input type="file" id="photoInput" accept="image/*">
+                <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif">
                 <div class="upload-icon">📷</div>
                 <strong>Upload Custom Photo</strong>
                 <span>Family, pet, portrait or monogram</span>
               </label>
+              <p class="photo-privacy-note">Your photo never leaves this device. A small resized copy (location and camera metadata removed) is kept in this browser only; remove it any time with Reset below.</p>
+              <p class="photo-status" id="photoStatus" role="status" aria-live="polite"></p>
 
               <div class="studio-section-title" style="margin-top:14px;"><span>Artistic Ceramic Filter</span></div>
               <div class="filter-pills" id="filterPills">
@@ -265,8 +383,8 @@
 
               <div class="studio-section-title" style="margin-top:14px;"><span>Apply Photo To</span></div>
               <div class="target-options" id="targetOptions">
-                <button class="target-option active" data-target="back" type="button">Tile Backs (Concealed)</button>
-                <button class="target-option" data-target="face" type="button">Tile Faces (Watermarked)</button>
+                <button class="target-option${activeTarget === 'back' ? ' active' : ''}" data-target="back" type="button">Tile Backs (Concealed)</button>
+                <button class="target-option${activeTarget === 'face' ? ' active' : ''}" data-target="face" type="button">Tile Faces (Watermarked)</button>
               </div>
             </div>
           </div>
@@ -279,6 +397,7 @@
     `;
 
     document.body.appendChild(modal);
+    dialogFocus = installDialogFocus(modal, () => closeStudio());
 
     // Build Material Cards
     const grid = modal.querySelector('#materialGrid');
@@ -321,18 +440,35 @@
     const fileInput = modal.querySelector('#photoInput');
     fileInput.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
+      // Clear the input so choosing the same file again still fires change.
+      e.target.value = '';
       if (!file) return;
+      const problem = validatePhotoFile(file);
+      if (problem) { setPhotoStatus(problem); return; }
       const reader = new FileReader();
+      reader.onerror = () => setPhotoStatus('That photo could not be read. Please try another photo.');
       reader.onload = (ev) => {
         const img = new Image();
+        img.onerror = () => setPhotoStatus('That photo could not be opened in this browser. Please try a JPEG or PNG photo.');
         img.onload = () => {
-          rawPhotoDataUrl = ev.target.result;
-          try {
-            localStorage.setItem(STORAGE_PHOTO, rawPhotoDataUrl);
-          } catch (err) {}
-          processedPhotoDataUrl = processCanvasFilter(img, activeFilter);
+          const pixels = (img.naturalWidth || img.width) * (img.naturalHeight || img.height);
+          if (!pixels || pixels > MAX_PHOTO_PIXELS) {
+            setPhotoStatus('That photo is too large to process. Please choose a smaller photo.');
+            return;
+          }
+          // Persist only the resized 240x320 re-encode (tens of KB, EXIF/GPS
+          // stripped), never the multi-megabyte original: the original
+          // exceeded the storage quota and the photo was lost on reload.
+          rawPhotoDataUrl = processCanvasFilter(img, 'natural');
+          const saved = persistPhoto(rawPhotoDataUrl);
+          processedPhotoDataUrl = activeFilter === 'natural'
+            ? rawPhotoDataUrl
+            : processCanvasFilter(img, activeFilter);
           applyCustomPhoto(processedPhotoDataUrl, activeTarget);
           updateSpecimen();
+          setPhotoStatus(saved
+            ? 'Photo saved on this device only. It is not uploaded anywhere.'
+            : 'Photo applied for this visit, but this browser has no room to keep it. Free up site data to save it.');
           window.mahjongAudio?.playChime(true);
         };
         img.src = ev.target.result;
@@ -348,6 +484,7 @@
         activeFilter = btn.dataset.filter;
         if (rawPhotoDataUrl) {
           const img = new Image();
+          img.onerror = () => setPhotoStatus('Your saved photo could not be reopened. Please upload it again.');
           img.onload = () => {
             processedPhotoDataUrl = processCanvasFilter(img, activeFilter);
             applyCustomPhoto(processedPhotoDataUrl, activeTarget);
@@ -382,7 +519,11 @@
       processedPhotoDataUrl = null;
       try {
         localStorage.removeItem(STORAGE_PHOTO);
+        localStorage.removeItem(STORAGE_PHOTO_MODE);
       } catch (e) {}
+      activeTarget = 'back';
+      modal.querySelectorAll('.target-option').forEach(b => b.classList.toggle('active', b.dataset.target === 'back'));
+      setPhotoStatus('Custom photo removed from this device.');
       applyCustomPhoto(null, 'back');
       applyTileTheme('ivory');
       grid.querySelectorAll('.material-card').forEach(c => c.classList.toggle('active', c.dataset.theme === 'ivory'));
@@ -393,19 +534,23 @@
     // Done / Close buttons
     const closeBtn = modal.querySelector('#studioCloseBtn');
     const applyBtn = modal.querySelector('#studioApplyBtn');
-    const close = () => {
-      modal.classList.add('hidden');
-      window.mahjongAudio?.playSlide();
-    };
+    const close = () => closeStudio();
     closeBtn.addEventListener('click', close);
     applyBtn.addEventListener('click', close);
+  }
+
+  function closeStudio(restoreFocus = true) {
+    const modal = document.getElementById('tileStudioModal');
+    if (!modal) return;
+    if (dialogFocus) dialogFocus.close(restoreFocus); else modal.classList.add('hidden');
+    window.mahjongAudio?.playSlide();
   }
 
   function openStudio() {
     setupModalUI();
     const modal = document.getElementById('tileStudioModal');
     if (modal) {
-      modal.classList.remove('hidden');
+      if (dialogFocus) dialogFocus.open(); else modal.classList.remove('hidden');
       updateSpecimen();
       window.mahjongAudio?.playSlide();
     }
@@ -434,8 +579,18 @@
   applyTileTheme(currentThemeKey);
   if (rawPhotoDataUrl) {
     const img = new Image();
+    img.onerror = () => {
+      rawPhotoDataUrl = null;
+      processedPhotoDataUrl = null;
+      try { localStorage.removeItem(STORAGE_PHOTO); } catch (e) {}
+    };
     img.onload = () => {
-      processedPhotoDataUrl = processCanvasFilter(img, activeFilter);
+      // Migrate any legacy full-resolution stored photo to the small
+      // resized copy so it stops crowding out saved games and stats.
+      const resized = processCanvasFilter(img, 'natural');
+      processedPhotoDataUrl = activeFilter === 'natural' ? resized : processCanvasFilter(img, activeFilter);
+      if (resized !== rawPhotoDataUrl) persistPhoto(resized);
+      rawPhotoDataUrl = resized;
       applyCustomPhoto(processedPhotoDataUrl, activeTarget);
     };
     img.src = rawPhotoDataUrl;
@@ -450,6 +605,10 @@
     open: openStudio,
     applyTheme: applyTileTheme,
     themes: tileThemes,
-    getTheme: () => currentThemeKey
+    getTheme: () => currentThemeKey,
+    validatePhotoFile,
+    isValidStoredPhoto,
+    isSafeProcessedPhoto,
+    maxPhotoFileBytes: MAX_PHOTO_FILE_BYTES
   };
 })();

@@ -6,8 +6,31 @@
   <meta name="theme-color" content="#0d1b16">
   <meta name="description" content="Mahjong — choose a style and play a polished, accessible tile game for everyone.">
   <meta name="robots" content="index,follow">
+  <link rel="canonical" href="https://letsmahjong.online/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Mahjong">
+  <meta property="og:title" content="Mahjong · Choose Your Style">
+  <meta property="og:description" content="Play American Mah Jongg, Mahjong Solitaire, Riichi and more free in your browser. No account required.">
+  <meta property="og:url" content="https://letsmahjong.online/">
+  <meta property="og:image" content="https://letsmahjong.online/icons/og-image.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Mahjong tile on a dark green table — Play Mahjong your way at letsmahjong.online">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Mahjong · Choose Your Style">
+  <meta name="twitter:description" content="Play American Mah Jongg, Mahjong Solitaire, Riichi and more free in your browser. No account required.">
+  <meta name="twitter:image" content="https://letsmahjong.online/icons/og-image.png">
+  <meta name="twitter:image:alt" content="Mahjong tile on a dark green table — Play Mahjong your way at letsmahjong.online">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Mahjong","url":"https://letsmahjong.online/","applicationCategory":"GameApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"description":"Play American Mah Jongg, Mahjong Solitaire, Riichi and more free in your browser. No account required."}</script>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/mahjong-192.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/mahjong-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" sizes="180x180">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Mahjong">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Mahjong · Choose Your Style</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="style-picker.css">
@@ -25,6 +48,7 @@
   <link rel="stylesheet" href="solitaire-layouts.css">
   <link rel="stylesheet" href="mahjong-daily.css">
   <link rel="stylesheet" href="mahjong-stats.css">
+  <link rel="stylesheet" href="pwa-prompt.css">
 </head>
 <body>
   <a class="skip-link" href="#board">Skip to game board</a>
@@ -32,7 +56,7 @@
     <header class="topbar">
       <div class="brand"><div class="brand-mark">萬</div><div><div class="brand-name">MAHJONG</div><div class="brand-sub">American Mah Jongg</div></div></div>
       <div class="stats"><div><span>PHASE</span><strong id="time">READY</strong></div><div><span>WALL</span><strong id="moves">—</strong></div><div><span>HAND</span><strong id="pairs">72 / 72</strong></div></div>
-      <button class="icon-btn" id="codexLaunchBtn" type="button" aria-label="Open The Mahjong Codex" title="The Mahjong Codex · Cultural Heritage & Rules Compendium">📖</button>
+      <button class="icon-btn" id="codexLaunchBtn" type="button" aria-haspopup="dialog" aria-controls="mahjongCodexModal" aria-label="Open The Mahjong Codex" title="The Mahjong Codex · Cultural Heritage & Rules Compendium">📖</button>
       <button class="icon-btn" id="soundBtn" type="button" aria-label="Toggle sound" title="Toggle sound">🔊</button>
     </header>
     <main>
@@ -139,27 +163,27 @@
       <section class="game-card"><div class="board-wrap"><div id="board" class="board" role="grid" aria-label="Mahjong Solitaire game board" aria-describedby="tipText"></div><div id="message" class="message hidden" role="status" aria-live="polite"></div></div><div class="bottom-bar"><div class="tip"><span class="tip-dot"></span><span id="tipText">Match identical open tiles. Flowers match flowers; seasons match seasons.</span></div><div class="solitaire-controls"><button class="solitaire-toggle-btn" id="focusModeBtn" type="button" aria-pressed="false" title="Focus Mode: Highlight open tiles and dim blocked tiles">Focus: Off</button><button class="solitaire-toggle-btn" id="zenModeBtn" type="button" aria-pressed="false" title="Zen Mode: Untimed peaceful matching without clock pressure">Zen: Off</button><button class="text-btn" id="shuffle" type="button">Shuffle remaining <span>↻</span></button></div></div></section>
       <aside class="style-note" aria-label="Mahjong style information"><strong id="styleNoteTitle">American Mah Jongg</strong><span id="styleNoteCopy">Choose Start game to deal a new 152-tile table.</span></aside>
     </main>
-    <footer><span>Mahjong</span><span>Classic traditions · No account required</span></footer>
+    <footer><span>Mahjong</span><span>Classic traditions · No account required · <a href="privacy.html">Privacy</a></span></footer>
   </div>
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalCopy"><div class="modal-card"><div class="modal-icon">✦</div><p class="eyebrow">Board cleared</p><h2 id="modalTitle">Beautifully done.</h2><p id="modalCopy"></p><div class="modal-stats"><div><span>TIME</span><strong id="finalTime">00:00</strong></div><div><span>MOVES</span><strong id="finalMoves">0</strong></div></div><button class="btn primary full" id="playAgain" type="button">Play again</button></div></div>
   <noscript><p>Mahjong needs JavaScript enabled to play.</p></noscript>
   <script src="mahjong-audio.js"></script>
-  <script src="tile-studio.js"></script>
-  <script src="chinese-game.js"></script>
-  <script src="american-game.js?v=20260830-7"></script>
+  <script src="tile-studio.js?v=20261231-2"></script>
+  <script src="chinese-game.js?v=20261231-3"></script>
+  <script src="american-game.js?v=20261231-3"></script>
   <script src="american-card-engine.js?v=20260830-7"></script>
   <script src="american-insights.js?v=20260830-7"></script>
   <script src="solitaire-layouts.js"></script>
-  <script src="mahjong-daily.js"></script>
-  <script src="mahjong-stats.js"></script>
-  <script src="game.js?v=20260830-7"></script>
+  <script src="mahjong-daily.js?v=20261231-1"></script>
+  <script src="mahjong-stats.js?v=20261231-1"></script>
+  <script src="game.js?v=20261231-1"></script>
   <script src="solitaire-a11y.js?v=20260920-3"></script>
-  <script src="style-selector.js?v=20260830-7"></script>
+  <script src="style-selector.js?v=20261231-1"></script>
   <script src="new-game.js?v=20260830-7"></script>
   <script src="american-ux.js?v=20260830-7"></script>
   <script src="american-tile-polish.js?v=20260905-1"></script>
   <script src="american-table-polish.js?v=20260905-1"></script>
-  <script src="mahjong-codex.js" defer></script>
-  <script src="sw-register.js"></script>
+  <script src="mahjong-codex.js?v=20261231-4" defer></script>
+  <script src="sw-register.js?v=20261231-1"></script>
 </body>
 </html>

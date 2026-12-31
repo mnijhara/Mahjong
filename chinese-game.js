@@ -45,6 +45,13 @@
   let currentTurn = 0;
   let phase = 'idle'; // 'idle', 'turn', 'claim', 'finished'
   let started = false;
+  // Async-turn integrity: every (re)deal bumps gameGeneration so a timer
+  // scheduled by a previous hand can never act on the new one, and AI turns
+  // pause while another style's table is in front instead of playing (and
+  // sounding) in the background.
+  let gameGeneration = 0;
+  let tableVisible = false;
+  let aiTurnPending = false;
   let roundWind = 'east';
   let pendingClaim = null; // { tile, fromPlayer, options }
 
@@ -871,10 +878,7 @@
         showClaimBar({ canHu: true }, drawn, 0);
       }
     } else {
-      const delay = (typeof window !== 'undefined' && window.navigator?.webdriver) ? 20 : 500;
-      window.setTimeout(() => {
-        aiPlayTurn(currentTurn);
-      }, delay);
+      scheduleAiTurn(currentTurn);
     }
   }
 
@@ -932,8 +936,21 @@
     return Math.max(2, danger);
   }
 
+  function scheduleAiTurn(aiIndex) {
+    const generation = gameGeneration;
+    const delay = (typeof window !== 'undefined' && window.navigator?.webdriver) ? 20 : 500;
+    window.setTimeout(() => {
+      if (generation !== gameGeneration) return; // stale timer from a previous hand
+      if (!tableVisible) { aiTurnPending = true; return; } // resume on showChinese(true)
+      aiPlayTurn(aiIndex);
+    }, delay);
+  }
+
   function aiPlayTurn(aiIndex) {
-    if (phase !== 'turn' || currentTurn !== aiIndex) return;
+    // Seat 0 is the human: the AI must never discard for them, whatever a
+    // stale timer or a restarted hand left in currentTurn.
+    if (aiIndex === 0 || phase !== 'turn' || currentTurn !== aiIndex) return;
+    aiTurnPending = false;
     const p = players[aiIndex];
 
     // Check if AI won on self-draw
@@ -1107,6 +1124,8 @@
   }
 
   function startGame(styleName) {
+    gameGeneration++;
+    aiTurnPending = false;
     if (styleName) {
       currentStyle = styleName;
     } else if ($('gameStyle')) {
@@ -1162,12 +1181,16 @@
   function showChinese(show, styleName) {
     const table = $('chineseTable');
     if (!table) return;
+    tableVisible = Boolean(show);
     table.classList.toggle('hidden', !show);
     if (show) {
       const styleChanged = Boolean(styleName && styleName !== currentStyle);
       if (styleName) currentStyle = styleName;
       if (!started || styleChanged) {
         startGame(styleName);
+      } else if (aiTurnPending && phase === 'turn' && currentTurn !== 0) {
+        aiTurnPending = false;
+        scheduleAiTurn(currentTurn);
       }
     }
   }

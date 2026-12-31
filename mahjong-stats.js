@@ -2,6 +2,74 @@
   'use strict';
 
   const STORAGE_KEY = 'mahjong-stats-v1';
+  let dialogFocus = null;
+
+  // Dialog focus management, same pattern as the completion modal in
+  // solitaire-a11y.js: an aria-modal dialog must take focus on open, keep
+  // Tab inside, close on Escape and return focus to the opener. Without
+  // it keyboard/screen-reader users tab through the page behind the
+  // overlay and Escape does nothing. Kept per-file because each dialog
+  // ships as its own script with no shared module.
+  function installDialogFocus(modal, onClose) {
+    let returnFocusElement = null;
+    const getFocusable = () => [...modal.querySelectorAll('button:not([disabled]), a[href], select:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      .filter(el => el.getClientRects().length > 0 && !el.classList.contains('hidden'));
+    modal.addEventListener('keydown', (event) => {
+      if (modal.classList.contains('hidden')) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = getFocusable();
+      if (!focusable.length) { event.preventDefault(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      } else if (!modal.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+    document.addEventListener('focusin', (event) => {
+      if (modal.classList.contains('hidden') || modal.contains(event.target)) return;
+      // Never fight another visible dialog stacked above this one.
+      const otherOpen = [...document.querySelectorAll('[role="dialog"]')]
+        .some(el => el !== modal && !el.classList.contains('hidden'));
+      if (otherOpen) return;
+      getFocusable()[0]?.focus();
+    });
+    return {
+      open() {
+        if (document.activeElement instanceof HTMLElement && !modal.contains(document.activeElement)) {
+          returnFocusElement = document.activeElement;
+        }
+        modal.classList.remove('hidden');
+        // If another dialog is already on top (e.g. Daily auto-opening
+        // over the completion modal after a win), do not steal its
+        // focus; the focusin guard pulls focus here once it closes.
+        const otherOpen = [...document.querySelectorAll('[role="dialog"]')]
+          .some(el => el !== modal && !el.classList.contains('hidden'));
+        if (!otherOpen) requestAnimationFrame(() => getFocusable()[0]?.focus());
+      },
+      close(restoreFocus = true) {
+        const wasOpen = !modal.classList.contains('hidden');
+        modal.classList.add('hidden');
+        const target = returnFocusElement;
+        returnFocusElement = null;
+        if (restoreFocus && wasOpen && target?.isConnected && typeof target.focus === 'function') {
+          requestAnimationFrame(() => target.focus({ preventScroll: true }));
+        }
+      }
+    };
+  }
+
   const LAYOUT_KEYS = ['turtle', 'pyramid', 'dragon', 'castle', 'crab'];
 
   function getDefaultStats() {
@@ -23,16 +91,39 @@
   function loadStats() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        // Ensure all layout keys exist
-        LAYOUT_KEYS.forEach(k => {
-          if (!parsed.layouts[k]) {
-            parsed.layouts[k] = { played: 0, won: 0, bestTime: '—', bestSeconds: Infinity, bestMoves: '—' };
-          }
-        });
-        return parsed;
-      }
+      if (!raw) return getDefaultStats();
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return getDefaultStats();
+      // Stored data is untrusted, and JSON cannot hold Infinity: the
+      // default bestSeconds serialises to null, after which
+      // `seconds < null` is always false and a best time could never be
+      // recorded again. Sanitise every counter back to a finite number.
+      const count = (value) => Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+      const stats = getDefaultStats();
+      stats.gamesPlayed = count(parsed.gamesPlayed);
+      stats.gamesWon = Math.min(count(parsed.gamesWon), stats.gamesPlayed || count(parsed.gamesWon));
+      stats.currentStreak = count(parsed.currentStreak);
+      stats.maxStreak = Math.max(count(parsed.maxStreak), stats.currentStreak);
+      stats.longestCombo = count(parsed.longestCombo);
+      stats.totalTilesMatched = count(parsed.totalTilesMatched);
+      const layouts = (parsed.layouts && typeof parsed.layouts === 'object' && !Array.isArray(parsed.layouts))
+        ? parsed.layouts : {};
+      LAYOUT_KEYS.forEach(k => {
+        const entry = layouts[k];
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
+        const bestSeconds = Number.isFinite(entry.bestSeconds) && entry.bestSeconds > 0
+          ? entry.bestSeconds : Infinity;
+        stats.layouts[k] = {
+          played: count(entry.played),
+          won: count(entry.won),
+          bestTime: bestSeconds === Infinity ? '—'
+            : (typeof entry.bestTime === 'string' && entry.bestTime ? entry.bestTime : '—'),
+          bestSeconds,
+          bestMoves: Number.isFinite(entry.bestMoves) && entry.bestMoves > 0
+            ? Math.floor(entry.bestMoves) : '—'
+        };
+      });
+      return stats;
     } catch (e) {}
     return getDefaultStats();
   }
@@ -150,8 +241,9 @@
     `;
 
     document.body.appendChild(modal);
+    dialogFocus = installDialogFocus(modal, () => closeModal());
 
-    modal.querySelector('#statsCloseBtn')?.addEventListener('click', closeModal);
+    modal.querySelector('#statsCloseBtn')?.addEventListener('click', () => closeModal());
     modal.addEventListener('click', (e) => {
       if (e.target === modal) closeModal();
     });
@@ -192,7 +284,7 @@
         const dailyStreakEl = modal.querySelector('#statDailyStreak');
         if (dailyStreakEl) dailyStreakEl.textContent = `${daily.currentStreak || 0} 📅`;
         const dailySub = modal.querySelector('#statDailyCompleted');
-        const solvedCount = Object.keys(daily.history || {}).filter(k => daily.history[k].completed).length;
+        const solvedCount = Object.keys(daily.history || {}).filter(k => daily.history[k]?.completed).length;
         if (dailySub) dailySub.textContent = `${solvedCount} total solved`;
       }
     } catch (e) {}
@@ -224,14 +316,15 @@
     updateModalUI();
     const modal = document.getElementById('mahjongStatsModal');
     if (modal) {
-      modal.classList.remove('hidden');
+      if (dialogFocus) dialogFocus.open(); else modal.classList.remove('hidden');
       window.mahjongAudio?.playClick();
     }
   }
 
-  function closeModal() {
+  function closeModal(restoreFocus = true) {
     const modal = document.getElementById('mahjongStatsModal');
-    if (modal) modal.classList.add('hidden');
+    if (!modal) return;
+    if (dialogFocus) dialogFocus.close(restoreFocus); else modal.classList.add('hidden');
   }
 
   // Bind topbar Stats launcher

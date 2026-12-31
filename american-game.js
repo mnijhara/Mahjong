@@ -22,6 +22,12 @@
   let newlyReceivedTileIds = new Set();
   let lastExchangeSummary = null;
   let isPassingAnimationActive = false;
+  // Async integrity: every (re)deal/end bumps gameGeneration so Charleston
+  // and computer-turn timers from a previous hand can never act on (or crash
+  // against) the new one; computer turns pause while another style's table
+  // is in front instead of playing in the background.
+  let gameGeneration = 0;
+  let tableVisible = false;
 
   function shuffle(list) {
     for (let i = list.length - 1; i > 0; i--) {
@@ -372,9 +378,12 @@
     exchange(currentDirection);
     renderHand();
 
+    const generation = gameGeneration;
     setTimeout(() => {
+      if (generation !== gameGeneration) return; // hand was redealt/ended meanwhile
       window.mahjongAudio?.playClick();
       const currentSummary = lastExchangeSummary;
+      if (!currentSummary) { isPassingAnimationActive = false; return; }
       passIndex++;
 
       if (passIndex >= 3) {
@@ -389,6 +398,7 @@
       render();
 
       showPassRevealCard(currentSummary, () => {
+        if (generation !== gameGeneration) return;
         isPassingAnimationActive = false;
         renderHand();
       });
@@ -422,7 +432,16 @@
     return new Promise(resolve => window.setTimeout(resolve, duration));
   }
 
-  async function playComputerTurn(playerIndex) {
+  // Resolves true while this hand is still current; pauses the computer
+  // turns while the American table is hidden behind another style.
+  async function waitWhileHidden(generation) {
+    while (!tableVisible && generation === gameGeneration) {
+      await new Promise(resolve => window.setTimeout(resolve, 200));
+    }
+    return generation === gameGeneration;
+  }
+
+  async function playComputerTurn(playerIndex, generation) {
     if (phase !== 'play' || !players[playerIndex]) return;
     const persona = playerPersonas[playerIndex];
     turn = playerIndex;
@@ -430,13 +449,13 @@
     setStatus(`${persona.title} (${names[playerIndex]}) draws…`);
     render();
     await sleep(260);
-    if (phase !== 'play') return;
+    if (phase !== 'play' || !(await waitWhileHidden(generation))) return;
 
     drawTile(playerIndex);
     window.mahjongAudio?.playClick();
     render();
     await sleep(260);
-    if (phase !== 'play') return;
+    if (phase !== 'play' || !(await waitWhileHidden(generation))) return;
 
     const discardIndex = aiDiscardIndex(playerIndex);
     if (discardIndex >= 0) {
@@ -451,12 +470,12 @@
     await sleep(220);
   }
 
-  async function advanceAfterHumanDiscard() {
+  async function advanceAfterHumanDiscard(generation = gameGeneration) {
     for (let index = 1; index < 4; index++) {
-      if (phase !== 'play') return;
-      await playComputerTurn(index);
+      if (phase !== 'play' || generation !== gameGeneration) return;
+      await playComputerTurn(index, generation);
     }
-    if (phase !== 'play') return;
+    if (phase !== 'play' || !(await waitWhileHidden(generation))) return;
     turn = 0;
     if (wall.length) {
       const drawn = drawTile(0);
@@ -478,14 +497,17 @@
     window.mahjongAudio?.playClick();
     setStatus('Computers are drawing and discarding…');
     render();
+    const generation = gameGeneration;
     if (typeof window !== 'undefined' && window.navigator?.webdriver) {
       // Browser regression runs should exercise the same state transitions without
       // depending on animation timers. Await the complete turn cycle before the
       // click handler returns so the DOM is deterministic for the next assertion.
-      void advanceAfterHumanDiscard();
+      void advanceAfterHumanDiscard(generation);
       return;
     }
-    window.setTimeout(() => { void advanceAfterHumanDiscard(); }, 120);
+    window.setTimeout(() => {
+      if (generation === gameGeneration) void advanceAfterHumanDiscard(generation);
+    }, 120);
   }
 
   function highlightHint() {
@@ -506,6 +528,7 @@
   }
 
   function startGame() {
+    gameGeneration++;
     wall = buildSet();
     players = names.map(name => ({ name, hand: [] }));
     for (let round = 0; round < 13; round++) {
@@ -549,6 +572,7 @@
   }
 
   function endGame() {
+    gameGeneration++;
     started = false;
     phase = 'idle';
     players = [];
@@ -567,6 +591,7 @@
   }
 
   function showAmerican(show) {
+    tableVisible = Boolean(show);
     table.classList.toggle('hidden', !show);
     const solitaire = document.querySelector('.game-card');
     if (solitaire) solitaire.classList.toggle('hidden', show);

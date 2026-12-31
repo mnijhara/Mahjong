@@ -2,26 +2,89 @@
   "id": "./",
   "name": "Mahjong",
   "short_name": "Mahjong",
-  "description": "A polished Mahjong game with American Mah Jongg and Solitaire styles.",
+  "description": "Play American Mah Jongg, Mahjong Solitaire, Riichi and more free in your browser. No account required.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#f5f1e8",
   "theme_color": "#0d1b16",
-  "categories": ["games", "entertainment"],
+  "categories": [
+    "games",
+    "entertainment"
+  ],
   "icons": [
+    {
+      "src": "icons/mahjong-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/mahjong-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/mahjong-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "icons/mahjong-192.svg",
       "sizes": "192x192",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "icons/mahjong-512.svg",
       "sizes": "512x512",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
-  ]
+  ],
+  "shortcuts": [
+    {
+      "name": "Mahjong Solitaire",
+      "short_name": "Solitaire",
+      "description": "Match identical open tiles",
+      "url": "./#/solitaire",
+      "icons": [
+        {
+          "src": "icons/mahjong-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "American Mah Jongg",
+      "short_name": "American",
+      "description": "Charleston, Jokers and a 14-tile hand",
+      "url": "./#/american",
+      "icons": [
+        {
+          "src": "icons/mahjong-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Riichi Mahjong",
+      "short_name": "Riichi",
+      "description": "Japanese rules",
+      "url": "./#/riichi",
+      "icons": [
+        {
+          "src": "icons/mahjong-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "lang": "en"
 }
