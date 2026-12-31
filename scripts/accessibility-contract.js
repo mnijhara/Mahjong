@@ -5,6 +5,10 @@ const files = {
   index: read('index.html'),
   styles: read('styles.css'),
   a11y: read('solitaire-a11y.js'),
+  daily: read('mahjong-daily.js'),
+  stats: read('mahjong-stats.js'),
+  studio: read('tile-studio.js'),
+  codex: read('mahjong-codex.js'),
   accessibility: read('accessibility.css'),
 };
 
@@ -24,6 +28,15 @@ const checks = [
   ['Escape dismisses the completion modal', files.a11y.includes("event.key === 'Escape'")],
   ['focus restoration is implemented', files.a11y.includes('returnFocusElement')],
   ['reduced-motion support exists', files.styles.includes('prefers-reduced-motion')],
+  ['higher-contrast preference is honoured', files.accessibility.includes('prefers-contrast: more')],
+  ['forced-colors mode restates tile/selection/focus with system colours', files.accessibility.includes('forced-colors: active') && files.accessibility.includes('Highlight') && files.accessibility.includes('ButtonBorder')],
+  // Every aria-modal dialog must manage focus like the completion modal:
+  // take focus on open, trap Tab, close on Escape, restore the opener.
+  ['daily dialog traps focus and closes on Escape', files.daily.includes('installDialogFocus') && files.daily.includes("event.key === 'Escape'") && files.daily.includes('returnFocusElement')],
+  ['stats dialog traps focus and closes on Escape', files.stats.includes('installDialogFocus') && files.stats.includes("event.key === 'Escape'") && files.stats.includes('returnFocusElement')],
+  ['tile studio dialog traps focus and closes on Escape', files.studio.includes('installDialogFocus') && files.studio.includes("event.key === 'Escape'") && files.studio.includes('returnFocusElement')],
+  ['codex dialog traps focus and closes on Escape', files.codex.includes('installDialogFocus') && files.codex.includes("event.key === 'Escape'") && files.codex.includes('returnFocusElement')],
+  ['codex tabs use tablist semantics and arrow-key navigation', files.codex.includes('role="tablist"') && files.codex.includes('role="tab"') && files.codex.includes('role="tabpanel"') && files.codex.includes('aria-selected') && files.codex.includes('ArrowRight') && files.codex.includes('ArrowLeft')],
 ];
 
 const failures = checks.filter(([, passed]) => !passed).map(([name]) => name);

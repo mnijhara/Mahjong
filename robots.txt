@@ -1,2 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /scripts/
+Disallow: /test-results/
+
+Sitemap: https://letsmahjong.online/sitemap.xml

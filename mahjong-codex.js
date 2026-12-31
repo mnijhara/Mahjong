@@ -3,6 +3,71 @@
 
   const CODEX_ID = 'mahjongCodexModal';
 
+  let dialogFocus = null;
+
+  // Dialog focus management, same pattern as the completion modal in
+  // solitaire-a11y.js and the Daily/Stats/Tile Studio dialogs: an
+  // aria-modal dialog must take focus on open, keep Tab inside, close on
+  // Escape and return focus to the opener. The Codex was the one
+  // aria-modal dialog left out of that round, so keyboard users tabbed
+  // through the page behind the overlay and focus was never restored.
+  function installDialogFocus(modal, onClose) {
+    let returnFocusElement = null;
+    const getFocusable = () => [...modal.querySelectorAll('button:not([disabled]), a[href], select:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      .filter(el => el.getClientRects().length > 0 && !el.classList.contains('hidden'));
+    modal.addEventListener('keydown', (event) => {
+      if (modal.classList.contains('hidden')) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = getFocusable();
+      if (!focusable.length) { event.preventDefault(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      } else if (!modal.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+    document.addEventListener('focusin', (event) => {
+      if (modal.classList.contains('hidden') || modal.contains(event.target)) return;
+      // Never fight another visible dialog stacked above this one.
+      const otherOpen = [...document.querySelectorAll('[role="dialog"]')]
+        .some(el => el !== modal && !el.classList.contains('hidden'));
+      if (otherOpen) return;
+      getFocusable()[0]?.focus();
+    });
+    return {
+      open() {
+        if (document.activeElement instanceof HTMLElement && !modal.contains(document.activeElement)) {
+          returnFocusElement = document.activeElement;
+        }
+        modal.classList.remove('hidden');
+        const otherOpen = [...document.querySelectorAll('[role="dialog"]')]
+          .some(el => el !== modal && !el.classList.contains('hidden'));
+        if (!otherOpen) requestAnimationFrame(() => getFocusable()[0]?.focus());
+      },
+      close(restoreFocus = true) {
+        const wasOpen = !modal.classList.contains('hidden');
+        modal.classList.add('hidden');
+        const target = returnFocusElement;
+        returnFocusElement = null;
+        if (restoreFocus && wasOpen && target?.isConnected && typeof target.focus === 'function') {
+          requestAnimationFrame(() => target.focus({ preventScroll: true }));
+        }
+      }
+    };
+  }
+
   function createCodexModal() {
     if (document.getElementById(CODEX_ID)) return;
 
@@ -23,16 +88,16 @@
           <button type="button" class="codex-close-btn" id="codexCloseBtn" aria-label="Close Codex">✕</button>
         </header>
 
-        <nav class="codex-tabs" aria-label="Codex sections">
-          <button type="button" class="codex-tab active" data-tab="traditions">5 Traditions Compared</button>
-          <button type="button" class="codex-tab" data-tab="anatomy">Tile Anatomy</button>
-          <button type="button" class="codex-tab" data-tab="heritage">History & Diaspora</button>
-          <button type="button" class="codex-tab" data-tab="etiquette">Table Etiquette</button>
+        <nav class="codex-tabs" role="tablist" aria-label="Codex sections">
+          <button type="button" class="codex-tab active" role="tab" id="codex-tab-traditions" aria-selected="true" aria-controls="codex-traditions" tabindex="0" data-tab="traditions">5 Traditions Compared</button>
+          <button type="button" class="codex-tab" role="tab" id="codex-tab-anatomy" aria-selected="false" aria-controls="codex-anatomy" tabindex="-1" data-tab="anatomy">Tile Anatomy</button>
+          <button type="button" class="codex-tab" role="tab" id="codex-tab-heritage" aria-selected="false" aria-controls="codex-heritage" tabindex="-1" data-tab="heritage">History & Diaspora</button>
+          <button type="button" class="codex-tab" role="tab" id="codex-tab-etiquette" aria-selected="false" aria-controls="codex-etiquette" tabindex="-1" data-tab="etiquette">Table Etiquette</button>
         </nav>
 
         <div class="codex-body">
           <!-- Section 1: 5 Traditions -->
-          <section class="codex-section active" id="codex-traditions">
+          <section class="codex-section active" role="tabpanel" id="codex-traditions" aria-labelledby="codex-tab-traditions" tabindex="0">
             <h3>Five Great Global Traditions</h3>
             <p>Mahjong is not a single ruleset, but a living family of intellectual traditions played by hundreds of millions. Our platform faithfully implements all five flagship styles:</p>
 
@@ -89,7 +154,7 @@
           </section>
 
           <!-- Section 2: Tile Anatomy -->
-          <section class="codex-section" id="codex-anatomy">
+          <section class="codex-section" role="tabpanel" id="codex-anatomy" aria-labelledby="codex-tab-anatomy" tabindex="0" hidden>
             <h3>Tile Anatomy & Symbolism</h3>
             <p>A full traditional Mahjong set contains 144 exquisite tiles divided into Suited ranks, Honor tiles, and auspicious Flowers:</p>
 
@@ -122,7 +187,7 @@
           </section>
 
           <!-- Section 3: History & Diaspora -->
-          <section class="codex-section" id="codex-heritage">
+          <section class="codex-section" role="tabpanel" id="codex-heritage" aria-labelledby="codex-tab-heritage" tabindex="0" hidden>
             <h3>History & The Asian Diaspora</h3>
             <p>Mahjong was born in the middle of the 19th century in the port city of <strong>Ningbo, Zhejiang Province</strong>, during the late Qing Dynasty. Drawing inspiration from ancient Chinese card games like *Mǎdiào* (馬吊), artisans carved the symbols onto bone and bamboo backed with dovetail joints.</p>
             <p>The name <em>Majiang</em> (麻將) derives from <em>Maque</em> (麻雀), meaning <strong>sparrow</strong>, named for the rhythmic, musical clicking sound of shuffling tiles that evokes a flock of sparrows chattering in the eaves.</p>
@@ -130,7 +195,7 @@
           </section>
 
           <!-- Section 4: Table Etiquette -->
-          <section class="codex-section" id="codex-etiquette">
+          <section class="codex-section" role="tabpanel" id="codex-etiquette" aria-labelledby="codex-tab-etiquette" tabindex="0" hidden>
             <h3>Table Etiquette & Master Tenets</h3>
             <p>True Mahjong mastery combines sharp tactical probability with graceful table decorum:</p>
             <div class="codex-grid-cards">
@@ -169,17 +234,42 @@
       if (e.target === modal) closeCodex();
     });
 
-    // Tab switching
-    const tabs = modal.querySelectorAll('.codex-tab');
-    const sections = modal.querySelectorAll('.codex-section');
-    tabs.forEach(tab => {
+    dialogFocus = installDialogFocus(modal, closeCodex);
+
+    // Tab switching: automatic activation with roving tabindex, per the
+    // ARIA tabs pattern. Arrow keys move between tabs, Home/End jump to
+    // the ends; aria-selected, tabindex and the panels' hidden state
+    // always agree with the visible section.
+    const tabs = [...modal.querySelectorAll('.codex-tab')];
+    const sections = [...modal.querySelectorAll('.codex-section')];
+    function selectTab(tab, focusTab = false) {
+      tabs.forEach(t => {
+        const selected = t === tab;
+        t.classList.toggle('active', selected);
+        t.setAttribute('aria-selected', String(selected));
+        t.tabIndex = selected ? 0 : -1;
+      });
+      sections.forEach(section => {
+        const selected = section.id === `codex-${tab.dataset.tab}`;
+        section.classList.toggle('active', selected);
+        section.hidden = !selected;
+      });
+      if (focusTab) tab.focus();
+    }
+    tabs.forEach((tab, index) => {
       tab.addEventListener('click', () => {
-        tabs.forEach(t => t.classList.remove('active'));
-        sections.forEach(s => s.classList.remove('active'));
-        tab.classList.add('active');
-        const target = modal.querySelector(`#codex-${tab.dataset.tab}`);
-        if (target) target.classList.add('active');
+        selectTab(tab);
         window.mahjongAudio?.playClick();
+      });
+      tab.addEventListener('keydown', (event) => {
+        let nextIndex = null;
+        if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+        else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = tabs.length - 1;
+        if (nextIndex === null) return;
+        event.preventDefault();
+        selectTab(tabs[nextIndex], true);
       });
     });
   }
@@ -187,25 +277,19 @@
   function openCodex() {
     createCodexModal();
     const modal = document.getElementById(CODEX_ID);
-    if (!modal) return;
-    modal.classList.remove('hidden');
+    if (!modal || !modal.classList.contains('hidden')) return;
+    if (dialogFocus) dialogFocus.open();
+    else modal.classList.remove('hidden');
     window.mahjongAudio?.playChime(true);
   }
 
   function closeCodex() {
     const modal = document.getElementById(CODEX_ID);
-    if (modal) modal.classList.add('hidden');
+    if (!modal || modal.classList.contains('hidden')) return;
+    if (dialogFocus) dialogFocus.close();
+    else modal.classList.add('hidden');
     window.mahjongAudio?.playClick();
   }
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      const modal = document.getElementById(CODEX_ID);
-      if (modal && !modal.classList.contains('hidden')) {
-        closeCodex();
-      }
-    }
-  });
 
   window.openMahjongCodex = openCodex;
   window.closeMahjongCodex = closeCodex;

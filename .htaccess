@@ -20,6 +20,7 @@ ErrorDocument 404 /404.html
   ExpiresByType application/javascript "access plus 7 days"
   ExpiresByType application/manifest+json "access plus 1 day"
   ExpiresByType image/svg+xml "access plus 30 days"
+  ExpiresByType image/png "access plus 30 days"
 </IfModule>
 
 <IfModule mod_headers.c>
@@ -29,10 +30,27 @@ ErrorDocument 404 /404.html
   <FilesMatch "\.(css|js|svg)$">
     Header set Cache-Control "public, max-age=604800"
   </FilesMatch>
+  <FilesMatch "\.png$">
+    Header set Cache-Control "public, max-age=604800"
+  </FilesMatch>
   <FilesMatch "^sw\.js$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+  <FilesMatch "^sw-register\.js$">
     Header set Cache-Control "no-cache, no-store, must-revalidate"
   </FilesMatch>
   <FilesMatch "^manifest\.webmanifest$">
     Header set Cache-Control "no-cache, max-age=0, must-revalidate"
   </FilesMatch>
 </IfModule>
+
+# Repo-only paths must never be web-readable when the whole repo is uploaded.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^(scripts|test-results|\.github)/ - [R=404,L]
+  RewriteCond %{HTTP_HOST} ^www\.letsmahjong\.online$ [NC]
+  RewriteRule ^ https://letsmahjong.online%{REQUEST_URI} [R=301,L,NE]
+</IfModule>
+<FilesMatch "^(package\.json|README\.md)$">
+  Require all denied
+</FilesMatch>

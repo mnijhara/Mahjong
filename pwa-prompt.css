@@ -1,0 +1,68 @@
+/* Install / update prompt: one dismissible banner, never steals focus.
+   Sits below game modals (z-index 990+) so it cannot cover a dialog. */
+.pwa-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(560px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border: 1px solid #d9cda9;
+  border-radius: 14px;
+  background: var(--jade, #153d32);
+  color: #fff;
+  box-shadow: 0 14px 34px rgba(13, 27, 22, .35);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.pwa-prompt[hidden] { display: none; }
+.pwa-prompt-text { flex: 1 1 auto; }
+.pwa-prompt-action {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--gold, #c99a45);
+  color: #17221d;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pwa-prompt-dismiss {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(255, 255, 255, .45);
+  border-radius: 10px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.pwa-prompt-action:focus-visible,
+.pwa-prompt-dismiss:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+@media (max-width: 480px) {
+  .pwa-prompt { flex-wrap: wrap; }
+  .pwa-prompt-text { flex-basis: 100%; }
+  .pwa-prompt-action { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pwa-prompt { transition: none; }
+}
+@media (forced-colors: active) {
+  .pwa-prompt { border: 2px solid CanvasText; background: Canvas; color: CanvasText; box-shadow: none; }
+  .pwa-prompt-action { border: 2px solid ButtonBorder; background: ButtonFace; color: ButtonText; }
+  .pwa-prompt-dismiss { border-color: ButtonBorder; color: CanvasText; }
+  .pwa-prompt-action:focus-visible,
+  .pwa-prompt-dismiss:focus-visible { outline-color: Highlight; }
+}

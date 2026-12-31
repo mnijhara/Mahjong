@@ -18,8 +18,17 @@
   const special=[['梅','flower'],['蘭','flower'],['菊','flower'],['竹','flower'],['春','season'],['夏','season'],['秋','season'],['冬','season']];
   const chinese=['一','二','三','四','五','六','七','八','九'];
   const bamboo=['🀐','🀑','🀒','🀓','🀔','🀕','🀖','🀗','🀘'];
-  let tiles=[],selected=null,moves=0,pairs=0,startTime=0,timer=null,soundOn=true,started=false,history=[],hintToken=0,audioContext=null,completionFocusOrder=null;
+  let tiles=[],selected=null,moves=0,pairs=0,timer=null,soundOn=true,started=false,history=[],hintToken=0,audioContext=null,completionFocusOrder=null;
   let positions=[], solutionOrder=[];
+  // Session clock: only time the board is actually in front of the player
+  // counts. elapsedBaseMs banks finished segments; segmentStartedAt is null
+  // while paused (tab hidden or another style in front), so leaving the tab
+  // open overnight no longer inflates the clock, saved elapsed or best time.
+  let elapsedBaseMs=0, segmentStartedAt=null;
+  function elapsedMs(){return elapsedBaseMs+(segmentStartedAt===null?0:Math.max(0,Date.now()-segmentStartedAt));}
+  function pauseClock(){if(segmentStartedAt!==null){elapsedBaseMs=elapsedMs();segmentStartedAt=null;}}
+  function resumeClock(){if(started&&segmentStartedAt===null&&document.visibilityState!=='hidden')segmentStartedAt=Date.now();}
+  function resetClock(elapsed=0){elapsedBaseMs=Math.max(0,elapsed);segmentStartedAt=null;resumeClock();}
 
   /* ── Layout loading ─────────────────────────────────────────── */
   function loadLayout(id) {
@@ -133,10 +142,37 @@
     return deck;
   }
 
-  function saveState(){if(!started||!tiles.length||modal.classList.contains('hidden')===false)return;try{localStorage.setItem(SAVE_KEY,JSON.stringify({version:1,savedAt:Date.now(),layoutId:activeLayoutId,elapsed:Math.max(0,Date.now()-startTime),moves,pairs,selected:selected?.order??null,tiles:tiles.map(t=>({x:t.x,y:t.y,z:t.z,order:t.order,removed:t.removed,data:t.data})),history:history.map(action=>action.type==='move'?{type:'move',tiles:action.tiles.map(t=>t.order)}:{type:'shuffle',before:[...action.before.entries()]} )}));}catch(e){}}
+  function saveState(){if(!started||!tiles.length||modal.classList.contains('hidden')===false)return;try{localStorage.setItem(SAVE_KEY,JSON.stringify({version:1,savedAt:Date.now(),layoutId:activeLayoutId,elapsed:elapsedMs(),moves,pairs,selected:selected?.order??null,tiles:tiles.map(t=>({x:t.x,y:t.y,z:t.z,order:t.order,removed:t.removed,data:t.data})),history:history.map(action=>action.type==='move'?{type:'move',tiles:action.tiles.map(t=>t.order)}:{type:'shuffle',before:[...action.before.entries()]} )}));}catch(e){}}
   function hasSavedGame(){try{return !!localStorage.getItem(SAVE_KEY);}catch(e){return false;}}
   function clearSavedGame(){try{localStorage.removeItem(SAVE_KEY);}catch(e){}}
-  function restoreSavedGame(){if(!hasSavedGame())return false;try{const saved=JSON.parse(localStorage.getItem(SAVE_KEY));if(!saved||saved.version!==1||!Array.isArray(saved.tiles)||saved.tiles.length!==144){clearSavedGame();return false;}if(saved.layoutId && saved.layoutId !== activeLayoutId){loadLayout(saved.layoutId);}tiles=saved.tiles.map(t=>({...t}));const byOrder=new Map(tiles.map(t=>[t.order,t]));history=Array.isArray(saved.history)?saved.history.map(action=>action.type==='move'?{type:'move',tiles:(action.tiles||[]).map(order=>byOrder.get(order)).filter(Boolean)}:{type:'shuffle',before:new Map(action.before||[])}).filter(action=>action.type==='shuffle'||action.tiles.length===2):[];moves=Number.isFinite(saved.moves)?Math.max(0,saved.moves):0;pairs=Number.isFinite(saved.pairs)?Math.max(0,saved.pairs):0;selected=saved.selected===null||saved.selected===undefined?null:byOrder.get(saved.selected)||null;started=true;startTime=Date.now()-Math.max(0,Number(saved.elapsed)||0);clearInterval(timer);timer=setInterval(tick,1000);tick();modal.classList.add('hidden');messageEl.classList.add('hidden');render();flash('Saved game restored.');return true;}catch(e){clearSavedGame();return false;}}
+  function isValidSavedGame(saved){
+    if(!saved||saved.version!==1||!Array.isArray(saved.tiles)||saved.tiles.length!==144)return false;
+    if(!Number.isFinite(saved.elapsed)||saved.elapsed<0||saved.elapsed>7*24*3600*1000)return false;
+    const orders=new Set();let removed=0;
+    for(const t of saved.tiles){
+      if(!t||!Number.isInteger(t.order)||t.order<0||t.order>143||orders.has(t.order))return false;
+      orders.add(t.order);
+      if(![t.x,t.y,t.z].every(Number.isFinite)||typeof t.removed!=='boolean')return false;
+      const d=t.data;
+      if(!d||typeof d.glyph!=='string'||!d.glyph||typeof d.label!=='string')return false;
+      if(d.kind==='suited'){if(!['characters','bamboo','dots'].includes(d.suit)||!Number.isInteger(d.value)||d.value<0||d.value>8)return false;}
+      else if(d.kind==='honor'){if(!honors.some(h=>h[1]===d.key))return false;}
+      else if(d.kind==='special'){if(d.key!=='flower'&&d.key!=='season')return false;}
+      else return false;
+      if(t.removed)removed++;
+    }
+    // pairs/moves must agree with the board, else the restored game can be
+    // soft-locked (e.g. every tile removed but pairs 0: no win, no moves).
+    if(!Number.isInteger(saved.pairs)||saved.pairs<0||saved.pairs>72||removed!==saved.pairs*2)return false;
+    if(!Number.isInteger(saved.moves)||saved.moves<saved.pairs)return false;
+    if(saved.selected!==null&&saved.selected!==undefined){
+      const sel=saved.tiles.find(t=>t.order===saved.selected);
+      if(!sel||sel.removed)return false;
+    }
+    if(saved.history!==undefined&&!Array.isArray(saved.history))return false;
+    return true;
+  }
+  function restoreSavedGame(){if(!hasSavedGame())return false;try{const saved=JSON.parse(localStorage.getItem(SAVE_KEY));if(!isValidSavedGame(saved)){clearSavedGame();return false;}if(saved.layoutId && saved.layoutId !== activeLayoutId){loadLayout(saved.layoutId);}tiles=saved.tiles.map(t=>({...t}));const byOrder=new Map(tiles.map(t=>[t.order,t]));history=Array.isArray(saved.history)?saved.history.map(action=>action.type==='move'?{type:'move',tiles:(action.tiles||[]).map(order=>byOrder.get(order)).filter(Boolean)}:{type:'shuffle',before:new Map(action.before||[])}).filter(action=>action.type==='shuffle'||action.tiles.length===2):[];moves=saved.moves;pairs=saved.pairs;selected=saved.selected===null||saved.selected===undefined?null:byOrder.get(saved.selected)||null;started=true;resetClock(saved.elapsed);clearInterval(timer);timer=setInterval(tick,1000);tick();modal.classList.add('hidden');messageEl.classList.add('hidden');render();flash('Saved game restored.');return true;}catch(e){clearSavedGame();return false;}}
   function findSolvableShufflePairs(active){const remaining=new Set(active.map(t=>t.order));const solution=[];let nodes=0;function search(){if(remaining.size===0)return true;if(++nodes>5000)return false;const current=active.filter(t=>remaining.has(t.order));const free=current.filter(t=>isFree(t,current));if(free.length<2)return false;const candidates=[];for(let i=0;i<free.length;i++)for(let j=i+1;j<free.length;j++)candidates.push([free[i],free[j]]);shuffle(candidates);for(const [a,b] of candidates){remaining.delete(a.order);remaining.delete(b.order);solution.push([a.order,b.order]);if(search())return true;solution.pop();remaining.add(a.order);remaining.add(b.order);}return false;}return search()?solution:null;}
   function safeShuffleRemaining(){const active=tiles.filter(t=>!t.removed);if(active.length<2)return false;const groups=[],standard=[],flowers=[],seasons=[];active.forEach(t=>{if(t.data.kind==='special'){(t.data.key==='flower'?flowers:seasons).push({...t.data});return;}const found=standard.find(g=>same(g[0],t.data));if(found)found.push({...t.data});else standard.push([{...t.data}]);});if(standard.some(group=>group.length%2!==0)||flowers.length%2!==0||seasons.length%2!==0)return false;standard.forEach(group=>{for(let i=0;i<group.length;i+=2)groups.push([group[i],group[i+1]]);});for(let i=0;i<flowers.length;i+=2)groups.push([flowers[i],flowers[i+1]]);for(let i=0;i<seasons.length;i+=2)groups.push([seasons[i],seasons[i+1]]);if(groups.length!==active.length/2)return false;const before=new Map(active.map(t=>[t.order,{...t.data}]));const pairOrders=findSolvableShufflePairs(active);if(!pairOrders)return false;shuffle(groups);pairOrders.forEach(([a,b],index)=>{const pair=groups[index].slice();shuffle(pair);tiles[a].data=pair[0];tiles[b].data=pair[1];});if(!findPair()){before.forEach((data,order)=>{tiles[order].data={...data};});return false;}history.push({type:'shuffle',before});saveState();return true;}
   function focusAdjacent(current,dx,dy){const active=tiles.filter(t=>!t.removed);if(!active.length)return;const cx=current.x+26,cy=current.y+34,candidates=active.filter(t=>{const tx=t.x+26,ty=t.y+34;return dx<0?tx<cx-4:dx>0?tx>cx+4:dy<0?ty<cy-4:ty>cy+4;});if(!candidates.length)return;candidates.sort((a,b)=>{const da=(a.x+26-cx)**2+(a.y+34-cy)**2,db=(b.x+26-cx)**2+(b.y+34-cy)**2;return da-db;});const el=board.querySelector(`[data-order="${candidates[0].order}"]`);if(el)el.focus();}
@@ -297,7 +333,7 @@
   function update(){movesEl.textContent=moves;pairsEl.textContent=`${pairs} / 72`;if(undoBtn)undoBtn.disabled=!started||(!history.length&&selected===null);}
   function flash(text){messageEl.textContent=text;messageEl.classList.remove('hidden');clearTimeout(flash.t);flash.t=setTimeout(()=>messageEl.classList.add('hidden'),1300);}
   function formatTime(s){return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;}
-  function tick(){if(zenMode)timeEl.textContent='ZEN ☯';else timeEl.textContent=formatTime(Math.floor((Date.now()-startTime)/1000));}
+  function tick(){if(zenMode)timeEl.textContent='ZEN ☯';else timeEl.textContent=formatTime(Math.floor(elapsedMs()/1000));}
 
   function start(focusBoard=false){
     if($('gameStyle')?.value==='american'&&window.startAmericanGame){window.startAmericanGame();return;}
@@ -305,7 +341,7 @@
     clearInterval(timer);
     cancelHint();
     started=true;
-    startTime=Date.now();
+    resetClock(0);
     moves=0;
     pairs=0;
     comboStreak=0;
@@ -333,8 +369,9 @@
     started=false;
     clearSavedGame();
     completionFocusOrder=matchedFocusOrder;
-    const elapsedSeconds = Math.max(1, Math.floor((Date.now() - startTime) / 1000));
-    const timeStr = timeEl.textContent;
+    pauseClock();
+    const elapsedSeconds = Math.max(1, Math.floor(elapsedMs() / 1000));
+    const timeStr = formatTime(elapsedSeconds);
     $('finalTime').textContent = timeStr;
     $('finalMoves').textContent = moves;
     $('modalTitle').textContent = 'Board cleared!';
@@ -369,7 +406,28 @@
   }
   updateFocusModeUI();
   updateZenModeUI();
-  document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='h')hint();if(e.key.toLowerCase()==='u')undo();if(e.key==='Escape'){cancelHint();render();saveState();}});
-  window.addEventListener('pagehide',saveState);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveState();});
+  // H/U/Escape belong to Solitaire only: never with Ctrl/Cmd/Alt (Ctrl+U is
+  // view-source), never while typing or in a select, never behind an open
+  // dialog, and never while another style's table is in front.
+  document.addEventListener('keydown',e=>{
+    if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||typeof e.key!=='string')return;
+    const target=e.target;
+    if(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName||'')))return;
+    if($('gameStyle')?.value!=='solitaire')return;
+    if(document.querySelectorAll('.modal:not(.hidden),[role="dialog"]:not(.hidden)').length)return;
+    const key=e.key.toLowerCase();
+    if(key==='h')hint();
+    else if(key==='u')undo();
+    else if(e.key==='Escape'){cancelHint();render();saveState();}
+  });
+  window.addEventListener('pagehide',()=>{pauseClock();saveState();});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='hidden'){pauseClock();saveState();}
+    else{resumeClock();tick();}
+  });
+  $('gameStyle')?.addEventListener('change',e=>{
+    if(e.target.value==='solitaire'){resumeClock();tick();}
+    else{pauseClock();saveState();}
+  });
   window.hasSolitaireSave=hasSavedGame;window.clearSolitaireSave=clearSavedGame;update();
 })();

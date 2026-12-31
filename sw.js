@@ -1,8 +1,11 @@
-const CACHE_NAME = 'mahjong-static-v20';
+const CACHE_NAME = 'mahjong-static-v31';
 const APP_SHELL = [
   './',
   './index.html',
   './404.html',
+  './404.css',
+  './privacy.html',
+  './privacy.css',
   './styles.css',
   './style-picker.css',
   './tile-studio.css',
@@ -20,29 +23,34 @@ const APP_SHELL = [
   './mahjong-daily.css',
   './mahjong-stats.css',
   './mahjong-audio.js',
-  './tile-studio.js',
-  './chinese-game.js',
-  './american-game.js?v=20260830-7',
+  './tile-studio.js?v=20261231-2',
+  './chinese-game.js?v=20261231-3',
+  './american-game.js?v=20261231-3',
   './american-card-engine.js?v=20260830-7',
   './american-insights.js?v=20260830-7',
   './solitaire-layouts.js',
-  './mahjong-daily.js',
-  './mahjong-stats.js',
-  './game.js?v=20260830-7',
+  './mahjong-daily.js?v=20261231-1',
+  './mahjong-stats.js?v=20261231-1',
+  './game.js?v=20261231-1',
   './solitaire-a11y.js?v=20260920-3',
-  './style-selector.js?v=20260830-7',
+  './style-selector.js?v=20261231-1',
   './new-game.js?v=20260830-7',
   './solitaire-fit.js?v=20260830-1',
   './american-ux.js?v=20260830-7',
   './american-tile-polish.js?v=20260905-1',
   './american-table-polish.js?v=20260905-1',
-  './mahjong-codex.js',
-  './sw-register.js',
+  './mahjong-codex.js?v=20261231-4',
+  './sw-register.js?v=20261231-1',
   './manifest.webmanifest',
   './icons/mahjong-192.svg',
   './icons/mahjong-512.svg',
+  './icons/mahjong-192.png',
+  './icons/mahjong-512.png',
+  './icons/mahjong-maskable-512.png',
+  './icons/apple-touch-icon.png',
   './robots.txt',
-  './accessibility.css'
+  './accessibility.css',
+  './pwa-prompt.css'
 ];
 
 self.addEventListener('install', event => {
@@ -52,7 +60,12 @@ self.addEventListener('install', event => {
       throw error;
     })
   );
-  self.skipWaiting();
+});
+
+// Updates wait for the player's Refresh tap (see sw-register.js) so assets
+// never swap mid-game; a first install still activates immediately.
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', event => {
