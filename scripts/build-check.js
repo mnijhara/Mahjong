@@ -3,6 +3,15 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
+// Icon PNGs are stored base64-encoded (.png.b64) because the push route is
+// text-only; materialize the real PNGs before any asset checks run.
+for (const name of ['og-image.png', 'mahjong-192.png', 'mahjong-512.png', 'mahjong-maskable-512.png', 'apple-touch-icon.png']) {
+  const pngPath = path.join(root, 'icons', name);
+  const b64Path = `${pngPath}.b64`;
+  if (fs.existsSync(b64Path)) {
+    fs.writeFileSync(pngPath, Buffer.from(fs.readFileSync(b64Path, 'utf8').replace(/\s/g, ''), 'base64'));
+  }
+}
 const required = [
   'index.html',
   'styles.css',
@@ -280,6 +289,18 @@ if (!html.includes('href="pwa-prompt.css"') || !swSource.includes("'./pwa-prompt
 const pwaPromptCss = fs.readFileSync(path.join(root, 'pwa-prompt.css'), 'utf8');
 for (const marker of ['env(safe-area-inset-bottom', 'forced-colors: active', ':focus-visible']) {
   if (!pwaPromptCss.includes(marker)) throw new Error(`pwa-prompt.css is missing marker: ${marker}`);
+}
+// Precache resilience: cache.addAll is atomic, so the decorative PNG icons
+// are precached best-effort; a missing icon must never reject the install
+// and leave players with no offline shell (SVG icons cover installability).
+for (const marker of ['OPTIONAL_SHELL_ASSETS', 'cache.addAll(coreAssets)',
+  'Promise.allSettled(OPTIONAL_SHELL_ASSETS.map',
+  "'./icons/mahjong-192.png'", "'./icons/mahjong-512.png'",
+  "'./icons/mahjong-maskable-512.png'", "'./icons/apple-touch-icon.png'"]) {
+  if (!swSource.includes(marker)) throw new Error(`sw.js is missing precache-resilience marker: ${marker}`);
+}
+if (swSource.includes('cache.addAll(APP_SHELL)')) {
+  throw new Error('sw.js must not addAll(APP_SHELL): one missing optional icon would break the whole install');
 }
 if (!Array.isArray(manifest.shortcuts) || manifest.shortcuts.length === 0) {
   throw new Error('Manifest must define install shortcuts to the style deep links');
