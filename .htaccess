@@ -2,6 +2,9 @@
 # Keep application behavior unchanged while improving transport, caching and isolation.
 
 ErrorDocument 404 /404.html
+<FilesMatch "\.b64$">
+  Require all denied
+</FilesMatch>
 
 <IfModule mod_headers.c>
   Header always set Strict-Transport-Security "max-age=31536000"
