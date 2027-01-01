@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mahjong-static-v31';
+const CACHE_NAME = 'mahjong-static-v32';
 const APP_SHELL = [
   './',
   './index.html',
@@ -53,9 +53,33 @@ const APP_SHELL = [
   './pwa-prompt.css'
 ];
 
+// The PNG icons are decorative: the SVG icons cover installability, and a
+// missing PNG must never take the whole offline shell down with it.
+// cache.addAll is atomic, so precaching everything in one call meant a
+// single 404 icon rejected the install and cached nothing at all.
+const OPTIONAL_SHELL_ASSETS = [
+  './icons/mahjong-192.png',
+  './icons/mahjong-512.png',
+  './icons/mahjong-maskable-512.png',
+  './icons/apple-touch-icon.png'
+];
+
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).catch(error => {
+    caches.open(CACHE_NAME).then(cache => {
+      const coreAssets = APP_SHELL.filter(asset => !OPTIONAL_SHELL_ASSETS.includes(asset));
+      // Core shell stays atomic: if any of it fails, install rejects and
+      // the previous service worker keeps serving a complete shell.
+      return cache.addAll(coreAssets)
+        .then(() => Promise.allSettled(OPTIONAL_SHELL_ASSETS.map(asset => cache.add(asset))))
+        .then(results => {
+          results.forEach((result, index) => {
+            if (result.status === 'rejected') {
+              console.warn('Mahjong optional shell asset not precached:', OPTIONAL_SHELL_ASSETS[index], result.reason);
+            }
+          });
+        });
+    }).catch(error => {
       console.error('Mahjong app shell installation failed:', error);
       throw error;
     })
