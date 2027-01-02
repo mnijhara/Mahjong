@@ -17,6 +17,41 @@
     window.matchMedia('(display-mode: standalone)').matches ||
     window.navigator.standalone === true;
 
+  // Ask the browser to keep saved games/stats instead of evicting them under
+  // storage pressure. Only on a strong engagement signal (installed app), so
+  // casual visitors never see a permission prompt (Firefox) for a game they
+  // have not committed to. Denial/unsupported is a silent no-op.
+  async function requestPersistentStorage() {
+    try {
+      if (!navigator.storage || !navigator.storage.persist) return;
+      if (navigator.storage.persisted && await navigator.storage.persisted()) return;
+      await navigator.storage.persist();
+    } catch (error) {}
+  }
+  if (isStandalone()) requestPersistentStorage();
+
+  // Relaunching the installed app (icon or shortcut) focuses this window
+  // instead of opening a duplicate that could diverge on saved state
+  // (manifest launch_handler: focus-existing). The launch URL arrives here:
+  // honour only a known style deep link (an app shortcut) by switching the
+  // hash, which style-selector.js already routes; a plain relaunch has no
+  // style hash and must leave the game in progress exactly as it is.
+  const LAUNCH_STYLES = ['american', 'solitaire', 'riichi', 'hong-kong',
+    'chinese-classical', 'taiwanese', 'sichuan', 'singapore'];
+  if ('launchQueue' in window && window.launchQueue.setConsumer) {
+    window.launchQueue.setConsumer(params => {
+      try {
+        if (!params || !params.targetURL) return;
+        const target = new URL(params.targetURL);
+        if (target.origin !== window.location.origin) return;
+        const match = target.hash.match(/^#\/([a-z-]+)\/?$/);
+        if (!match || !LAUNCH_STYLES.includes(match[1])) return;
+        const routed = `#/${match[1]}`;
+        if (window.location.hash !== routed) window.location.hash = routed;
+      } catch (error) {}
+    });
+  }
+
   function installDismissedRecently() {
     try {
       const dismissedAt = Number(localStorage.getItem(INSTALL_DISMISSED_KEY));
@@ -91,6 +126,7 @@
 
   window.addEventListener('appinstalled', () => {
     deferredInstallPrompt = null;
+    requestPersistentStorage();
     try { localStorage.removeItem(INSTALL_DISMISSED_KEY); } catch (error) {}
     hideBanner();
   });

@@ -86,5 +86,11 @@
       ]
     }
   ],
-  "lang": "en"
+  "lang": "en",
+  "launch_handler": {
+    "client_mode": [
+      "focus-existing",
+      "auto"
+    ]
+  }
 }
