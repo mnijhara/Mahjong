@@ -270,7 +270,8 @@ if (!selectorVersion || !swSource.includes(`./style-selector.js?v=${selectorVers
 // or returning players keep the stale cached prompt script.
 const swRegister = fs.readFileSync(path.join(root, 'sw-register.js'), 'utf8');
 for (const marker of ['beforeinstallprompt', 'appinstalled', 'display-mode: standalone',
-  'mahjong-pwa-install-dismissed-at', 'SKIP_WAITING', 'controllerchange', 'updateRequested']) {
+  'mahjong-pwa-install-dismissed-at', 'SKIP_WAITING', 'controllerchange', 'updateRequested',
+  'navigator.storage.persist', 'navigator.storage.persisted']) {
   if (!swRegister.includes(marker)) throw new Error(`sw-register.js is missing PWA prompt marker: ${marker}`);
 }
 if (!swSource.includes("event.data.type === 'SKIP_WAITING'")) {
@@ -278,6 +279,20 @@ if (!swSource.includes("event.data.type === 'SKIP_WAITING'")) {
 }
 if (/addEventListener\('install'[\s\S]*?skipWaiting/.test(swSource.split("addEventListener('message'")[0])) {
   throw new Error('sw.js install handler must not skipWaiting (updates would swap assets mid-game)');
+}
+// Launch-handler contract: relaunching the installed app focuses the open
+// window (no duplicate diverging on saved state); the launchQueue consumer
+// honours only known style deep links, so a plain relaunch never resets a
+// game in progress and a shortcut still switches style.
+if (!manifest.launch_handler || !Array.isArray(manifest.launch_handler.client_mode) ||
+    manifest.launch_handler.client_mode[0] !== 'focus-existing') {
+  throw new Error('Manifest launch_handler must prefer focus-existing');
+}
+for (const marker of ['launchQueue', 'setConsumer', 'targetURL', 'LAUNCH_STYLES']) {
+  if (!swRegister.includes(marker)) throw new Error(`sw-register.js is missing launch-handler marker: ${marker}`);
+}
+for (const style of expectedStyles) {
+  if (!swRegister.includes(`'${style}'`)) throw new Error(`sw-register.js launch allowlist is missing style: ${style}`);
 }
 const registerVersion = html.match(/sw-register\.js\?v=([\w-]+)/)?.[1];
 if (!registerVersion || !swSource.includes(`./sw-register.js?v=${registerVersion}`)) {
@@ -290,17 +305,28 @@ const pwaPromptCss = fs.readFileSync(path.join(root, 'pwa-prompt.css'), 'utf8');
 for (const marker of ['env(safe-area-inset-bottom', 'forced-colors: active', ':focus-visible']) {
   if (!pwaPromptCss.includes(marker)) throw new Error(`pwa-prompt.css is missing marker: ${marker}`);
 }
-// Precache resilience: cache.addAll is atomic, so the decorative PNG icons
-// are precached best-effort; a missing icon must never reject the install
-// and leave players with no offline shell (SVG icons cover installability).
-for (const marker of ['OPTIONAL_SHELL_ASSETS', 'cache.addAll(coreAssets)',
+// Precache resilience: the decorative PNG icons are precached best-effort;
+// a missing icon must never reject the install and leave players with no
+// offline shell (SVG icons cover installability). Core assets are fetched
+// and content-validated before any write (no unchecked addAll/add), so a
+// maintenance-page 200 cannot poison the new shell at install.
+for (const marker of ['OPTIONAL_SHELL_ASSETS', 'Promise.all(coreAssets.map(fetchPrecacheAsset))',
   'Promise.allSettled(OPTIONAL_SHELL_ASSETS.map',
   "'./icons/mahjong-192.png'", "'./icons/mahjong-512.png'",
-  "'./icons/mahjong-maskable-512.png'", "'./icons/apple-touch-icon.png'"]) {
+  "'./icons/mahjong-maskable-512.png'", "'./icons/apple-touch-icon.png'", 'navigationPreload.enable()', 'event.preloadResponse',
+  'cleanRedirectedNavigationResponse(cached)',
+  'cache.match(normalizedCacheKey(key), { ignoreVary: true })',
+  'function normalizedCacheKey(key)', 'function withoutVaryHeader(response)',
+  "['reload', 'no-cache', 'no-store'].includes(request.cache)",
+  "request.cache !== 'only-if-cached'",
+  "request.cache !== 'force-cache'",
+  "fallbackPath !== './404.html' && request.cache !== 'no-store'",
+  'self.clients.claim().catch(() => {})',
+  'return Promise.resolve(undefined);']) {
   if (!swSource.includes(marker)) throw new Error(`sw.js is missing precache-resilience marker: ${marker}`);
 }
-if (swSource.includes('cache.addAll(APP_SHELL)')) {
-  throw new Error('sw.js must not addAll(APP_SHELL): one missing optional icon would break the whole install');
+if (swSource.includes('cache.addAll(') || swSource.includes('cache.add(')) {
+  throw new Error('sw.js must not precache via cache.addAll/cache.add: unchecked ok responses would poison the shell and one missing optional icon would break install');
 }
 if (!Array.isArray(manifest.shortcuts) || manifest.shortcuts.length === 0) {
   throw new Error('Manifest must define install shortcuts to the style deep links');
